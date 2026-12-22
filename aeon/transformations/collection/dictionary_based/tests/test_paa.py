@@ -1,7 +1,10 @@
 """Test for PAA transformations on time series."""
 
+import warnings
+
 import numpy as np
 import pytest
+from numba.core.errors import NumbaPendingDeprecationWarning
 
 from aeon.transformations.collection.dictionary_based import PAA
 
@@ -50,6 +53,28 @@ def test_paa_more_segments_than_timepoints():
     assert X_paa.shape[-1] == 8
     # the trailing segments have no source timepoints and stay at zero
     np.testing.assert_array_equal(X_paa[:, :, 5:], np.zeros((3, 1, 3)))
+
+
+def test_paa_uneven_segments_no_reflected_list_warning():
+    """Uneven segment splits must not pass a reflected list to Numba.
+
+    Regression test for #4203: segment bounds are passed as arrays, so the
+    JIT-compiled transform/inverse paths raise no
+    NumbaPendingDeprecationWarning and keep np.array_split segment sizes
+    (length 10 into 3 segments gives sizes 4, 3, 3).
+    """
+    X = np.arange(10, dtype=float).reshape(1, 1, 10)
+    paa = PAA(n_segments=3)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", NumbaPendingDeprecationWarning)
+        X_paa = paa.fit_transform(X=X)
+        X_paa_inv = paa.inverse_paa(X=X_paa, original_length=10)
+
+    np.testing.assert_allclose(X_paa, [[[1.5, 5.0, 8.0]]])
+    np.testing.assert_allclose(
+        X_paa_inv, [[[1.5, 1.5, 1.5, 1.5, 5.0, 5.0, 5.0, 8.0, 8.0, 8.0]]]
+    )
 
 
 def test_paa_get_test_params():
